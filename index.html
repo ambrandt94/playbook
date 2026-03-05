@@ -1,0 +1,1298 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { 
+  Save, FolderOpen, Plus, Trash2, CheckCircle, AlertTriangle, 
+  Edit3, Move, Shield, ChevronRight, Users, Menu, X, Eye, EyeOff, AlertCircle, MapPin,
+  FileText, Layout, Lock, Unlock, ArrowLeft, Grid, AlignCenter, Zap, PenTool, Check, Loader2, Bookmark, MoreVertical,
+  ZoomIn, ZoomOut, Download, Upload, Undo2, Redo2
+} from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { 
+  getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken 
+} from 'firebase/auth';
+import { 
+  getFirestore, collection, addDoc, query, onSnapshot, 
+  deleteDoc, doc, orderBy, serverTimestamp, updateDoc, where 
+} from 'firebase/firestore';
+
+// --- Firebase Configuration ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+// --- Constants ---
+const FIELD_WIDTH = 53.3;
+const LOGICAL_FIELD_HEIGHT = 120;
+const YARD_TO_PX = 14; 
+
+// Hash Marks
+const HASH_LEFT = FIELD_WIDTH / 3; 
+const HASH_RIGHT = (FIELD_WIDTH / 3) * 2; 
+
+const INTERIOR_LINE_IDS = ['lg', 'rg', 'lt', 'rt'];
+
+// Helper for deep cloning
+const deepClone = (obj) => JSON.parse(JSON.stringify(obj));
+
+const FORMATION_11 = [
+  { id: 'c', type: 'O', label: 'C', x: 26.65, y: 80, role: 'lineman' },
+  { id: 'lg', type: 'O', label: 'LG', x: 24, y: 80, role: 'lineman' },
+  { id: 'rg', type: 'O', label: 'RG', x: 29.3, y: 80, role: 'lineman' },
+  { id: 'lt', type: 'O', label: 'LT', x: 21.5, y: 80, role: 'lineman' },
+  { id: 'rt', type: 'O', label: 'RT', x: 31.8, y: 80, role: 'lineman' },
+  { id: 'qb', type: 'O', label: 'QB', x: 26.65, y: 85, role: 'qb' },
+  { id: 'te', type: 'O', label: 'TE', x: 34.5, y: 80, role: 'receiver' },
+  { id: 'wr1', type: 'O', label: 'X', x: 5, y: 80, role: 'receiver' },
+  { id: 'wr2', type: 'O', label: 'Z', x: 48, y: 82, role: 'receiver' },
+  { id: 'rb1', type: 'O', label: 'H', x: 24, y: 88, role: 'back' },
+  { id: 'rb2', type: 'O', label: 'F', x: 29, y: 88, role: 'back' },
+];
+
+const DEFENSE_11 = [
+  { id: 'dt1', type: 'D', label: 'DT', x: 25, y: 78, role: 'defense' },
+  { id: 'dt2', type: 'D', label: 'DT', x: 28, y: 78, role: 'defense' },
+  { id: 'de1', type: 'D', label: 'DE', x: 22, y: 78, role: 'defense' },
+  { id: 'de2', type: 'D', label: 'DE', x: 31, y: 78, role: 'defense' },
+  { id: 'lb1', type: 'D', label: 'M', x: 26.65, y: 74, role: 'defense' },
+  { id: 'lb2', type: 'D', label: 'W', x: 22, y: 74, role: 'defense' },
+  { id: 'lb3', type: 'D', label: 'S', x: 31, y: 74, role: 'defense' },
+  { id: 'cb1', type: 'D', label: 'CB', x: 5, y: 75, role: 'defense' },
+  { id: 'cb2', type: 'D', label: 'CB', x: 48, y: 75, role: 'defense' },
+  { id: 'fs', type: 'D', label: 'FS', x: 20, y: 65, role: 'defense' },
+  { id: 'ss', type: 'D', label: 'SS', x: 33, y: 65, role: 'defense' },
+];
+
+const FORMATION_7 = [
+  { id: 'c7', type: 'O', label: 'C', x: 26.65, y: 80, role: 'lineman' }, 
+  { id: 'qb7', type: 'O', label: 'QB', x: 26.65, y: 85, role: 'qb' },
+  { id: 'wr1_7', type: 'O', label: 'X', x: 5, y: 80, role: 'receiver' },
+  { id: 'wr2_7', type: 'O', label: 'Z', x: 48, y: 80, role: 'receiver' },
+  { id: 'wr3_7', type: 'O', label: 'Y', x: 15, y: 80, role: 'receiver' },
+  { id: 'rb1_7', type: 'O', label: 'RB', x: 30, y: 85, role: 'back' },
+  { id: 'te_7', type: 'O', label: 'TE', x: 35, y: 80, role: 'receiver' },
+];
+
+const DEFENSE_7 = [
+  { id: 'lb1_7', type: 'D', label: 'LB', x: 26.65, y: 75, role: 'defense' },
+  { id: 'lb2_7', type: 'D', label: 'LB', x: 22, y: 75, role: 'defense' },
+  { id: 'lb3_7', type: 'D', label: 'LB', x: 31, y: 75, role: 'defense' },
+  { id: 'cb1_7', type: 'D', label: 'CB', x: 5, y: 75, role: 'defense' },
+  { id: 'cb2_7', type: 'D', label: 'CB', x: 48, y: 75, role: 'defense' },
+  { id: 's1_7', type: 'D', label: 'S', x: 20, y: 65, role: 'defense' },
+  { id: 's2_7', type: 'D', label: 'S', x: 33, y: 65, role: 'defense' },
+];
+
+export default function PlaybookDesigner() {
+  const [user, setUser] = useState(null);
+  
+  // View & Mode State
+  const [view, setView] = useState('dashboard'); 
+  const [routeMode, setRouteMode] = useState('cuts'); 
+  
+  // Mobile Sidebar States
+  const [isLeftOpen, setIsLeftOpen] = useState(false);
+  const [isRightOpen, setIsRightOpen] = useState(false);
+  
+  // Editor Data State
+  const [activeFormationId, setActiveFormationId] = useState(null);
+  const [activePlayId, setActivePlayId] = useState(null); 
+  const [isFormationUnlocked, setIsFormationUnlocked] = useState(false);
+  
+  const [players, setPlayers] = useState([]); 
+  const [routes, setRoutes] = useState({}); 
+  const [routeTypes, setRouteTypes] = useState({}); 
+  const [ball, setBall] = useState({ x: 26.65, y: 80 });
+  const [zoom, setZoom] = useState(45); 
+  const [cameraY, setCameraY] = useState(80 - (45 / 2)); // Centers ball initially
+  
+  // Undo / Redo History
+  const [history, setHistory] = useState([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+
+  // Meta State
+  const [formationName, setFormationName] = useState('');
+  const [playName, setPlayName] = useState('');
+  const [mode, setMode] = useState('11v11');
+  
+  // UI State
+  const [selectedId, setSelectedId] = useState(null);
+  const [savedFormations, setSavedFormations] = useState([]);
+  const [formationPlays, setFormationPlays] = useState([]); 
+  const [customRoutes, setCustomRoutes] = useState([]);
+  const [legalityStatus, setLegalityStatus] = useState({ status: 'success', message: 'Legal Formation' });
+  const [showDefense, setShowDefense] = useState(true);
+  
+  // Save/Load UI State
+  const [saveStatus, setSaveStatus] = useState('idle'); 
+  const [notification, setNotification] = useState(null); 
+  
+  // New Play Modal State
+  const [isNewPlayModalOpen, setIsNewPlayModalOpen] = useState(false);
+  const [newPlayName, setNewPlayName] = useState('');
+
+  const svgRef = useRef(null);
+
+  // --- Auth & Initial Load ---
+  useEffect(() => {
+    const initAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else {
+        await signInAnonymously(auth);
+      }
+    };
+    initAuth();
+    onAuthStateChanged(auth, setUser);
+  }, []);
+
+  // Listeners
+  useEffect(() => {
+    if (!user) return;
+    const qF = query(collection(db, 'artifacts', appId, 'users', user.uid, 'formations'), orderBy('createdAt', 'desc'));
+    const unsubF = onSnapshot(qF, (snap) => setSavedFormations(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+    const qR = query(collection(db, 'artifacts', appId, 'users', user.uid, 'custom_routes'), orderBy('createdAt', 'desc'));
+    const unsubR = onSnapshot(qR, (snap) => setCustomRoutes(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+    return () => { unsubF(); unsubR(); };
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !activeFormationId) {
+      setFormationPlays([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'artifacts', appId, 'users', user.uid, 'plays'),
+      where('formationId', '==', activeFormationId)
+    );
+    const unsub = onSnapshot(q, (snapshot) => {
+      const plays = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      plays.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      setFormationPlays(plays);
+    });
+    return () => unsub();
+  }, [user, activeFormationId]);
+
+  // --- History Management ---
+  const commitToHistory = (newPlayers, newRoutes, newRouteTypes, newBall) => {
+    const stateObj = deepClone({ 
+      players: newPlayers || players, 
+      routes: newRoutes || routes, 
+      routeTypes: newRouteTypes || routeTypes, 
+      ball: newBall || ball 
+    });
+    
+    setHistory(prev => {
+      const newHist = prev.slice(0, historyIndex + 1);
+      newHist.push(stateObj);
+      // Keep last 30 actions
+      if(newHist.length > 30) newHist.shift();
+      return newHist;
+    });
+    setHistoryIndex(prev => Math.min(prev + 1, 29));
+  };
+
+  const undo = () => {
+    if (historyIndex > 0) {
+      const prevState = history[historyIndex - 1];
+      setPlayers(deepClone(prevState.players));
+      setRoutes(deepClone(prevState.routes));
+      setRouteTypes(deepClone(prevState.routeTypes));
+      setBall(deepClone(prevState.ball));
+      setHistoryIndex(historyIndex - 1);
+    }
+  };
+
+  const redo = () => {
+    if (historyIndex < history.length - 1) {
+      const nextState = history[historyIndex + 1];
+      setPlayers(deepClone(nextState.players));
+      setRoutes(deepClone(nextState.routes));
+      setRouteTypes(deepClone(nextState.routeTypes));
+      setBall(deepClone(nextState.ball));
+      setHistoryIndex(historyIndex + 1);
+    }
+  };
+
+  const initHistory = (initPlayers, initBall, initRoutes, initRouteTypes) => {
+    const stateObj = deepClone({
+      players: initPlayers, ball: initBall, routes: initRoutes, routeTypes: initRouteTypes
+    });
+    setHistory([stateObj]);
+    setHistoryIndex(0);
+  };
+
+  // --- Notifications ---
+  const showNotification = (msg, type = 'success') => {
+    setNotification({ msg, type });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  // --- Local Save (JSON Export) ---
+  const handleExportPlaybook = () => {
+    const data = {
+      version: '1.0',
+      formations: savedFormations,
+      plays: formationPlays,
+      customRoutes: customRoutes
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Playbook_Backup_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    showNotification("Playbook downloaded locally!");
+  };
+
+  // --- Logic Methods ---
+
+  const createNewFormation = (newMode) => {
+    const defaultPlayers = newMode === '11v11' ? FORMATION_11 : FORMATION_7;
+    const defaultDefense = newMode === '11v11' ? DEFENSE_11 : DEFENSE_7;
+    const p = deepClone([...defaultPlayers, ...defaultDefense]);
+    const b = { x: 26.65, y: 80 };
+    setPlayers(p);
+    setRoutes({});
+    setRouteTypes({});
+    setBall(b);
+    setZoom(45);
+    setCameraY(80 - (45/2));
+    setMode(newMode);
+    setFormationName(`New ${newMode} Formation`);
+    setActiveFormationId(null); 
+    setActivePlayId(null);
+    setIsFormationUnlocked(true); 
+    setView('editor');
+    initHistory(p, b, {}, {});
+  };
+
+  const openFormation = (formation) => {
+    const p = deepClone(formation.players);
+    const b = formation.ball || { x: 26.65, y: 80 };
+    setPlayers(p);
+    setRoutes({});
+    setRouteTypes({});
+    setBall(b);
+    setZoom(45);
+    setCameraY(b.y - (45/2));
+    setMode(formation.mode);
+    setFormationName(formation.name);
+    setActiveFormationId(formation.id);
+    setActivePlayId(null);
+    setIsFormationUnlocked(false); 
+    setView('editor');
+    initHistory(p, b, {}, {});
+  };
+
+  const autoSaveCurrentPlay = async () => {
+    if (activePlayId && !isFormationUnlocked && user) {
+      try {
+        await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'plays', activePlayId), {
+          routes, routeTypes, updatedAt: serverTimestamp()
+        });
+      } catch (e) { console.error("Auto-save failed", e); }
+    }
+  };
+
+  const selectPlay = async (play) => {
+    await autoSaveCurrentPlay();
+    const baseFormation = savedFormations.find(f => f.id === activeFormationId);
+    let p = players;
+    let b = ball;
+    if (baseFormation) {
+      p = deepClone(baseFormation.players);
+      b = baseFormation.ball || { x: 26.65, y: 80 };
+      setPlayers(p);
+      setBall(b);
+    }
+    const r = play.routes || {};
+    const rt = play.routeTypes || {};
+    setRoutes(r);
+    setRouteTypes(rt);
+    setPlayName(play.name);
+    setActivePlayId(play.id);
+    setIsFormationUnlocked(false);
+    initHistory(p, b, r, rt);
+    setIsLeftOpen(false); // Close mobile sidebar
+  };
+
+  const switchToBaseFormation = async () => {
+    await autoSaveCurrentPlay();
+    
+    // Reset to base positions
+    const baseFormation = savedFormations.find(f => f.id === activeFormationId);
+    let p = players;
+    let b = ball;
+    if (baseFormation) {
+      p = deepClone(baseFormation.players);
+      b = baseFormation.ball || { x: 26.65, y: 80 };
+      setPlayers(p);
+      setBall(b);
+    }
+
+    setActivePlayId(null); 
+    setPlayName(''); 
+    setRoutes({}); 
+    setRouteTypes({}); 
+    setIsFormationUnlocked(false);
+    initHistory(p, b, {}, {});
+    setIsLeftOpen(false);
+  };
+
+  const initiateNewPlay = async () => {
+    if (!activeFormationId) {
+      showNotification("Please save formation first", "error");
+      return;
+    }
+    await autoSaveCurrentPlay();
+    setNewPlayName('');
+    setIsNewPlayModalOpen(true);
+  };
+
+  const confirmCreatePlay = async () => {
+    if(!newPlayName.trim()) {
+      showNotification("Enter a play name", "error");
+      return;
+    }
+    try {
+      const playData = {
+        name: newPlayName, formationId: activeFormationId, routes: routes, routeTypes: routeTypes, createdAt: serverTimestamp()
+      };
+      const docRef = await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'plays'), playData);
+      setPlayName(newPlayName);
+      setActivePlayId(docRef.id);
+      setIsFormationUnlocked(false); 
+      setIsNewPlayModalOpen(false);
+      showNotification("Play Created!");
+      initHistory(players, ball, routes, routeTypes);
+    } catch(e) {
+      console.error(e);
+      showNotification("Failed to create play", "error");
+    }
+  };
+
+  const initiateSave = () => {
+    if (!user) return showNotification("Please sign in", "error");
+    const isFormationSave = isFormationUnlocked || !activePlayId;
+    if (isFormationSave && !formationName.trim()) return showNotification("Name your formation!", "error");
+    if (!isFormationSave && !playName.trim()) return showNotification("Name your play!", "error");
+
+    if (saveStatus === 'idle') {
+      setSaveStatus('confirm');
+      setTimeout(() => setSaveStatus(prev => prev === 'confirm' ? 'idle' : prev), 3000);
+      return;
+    }
+    if (saveStatus === 'confirm') performSave();
+  };
+
+  const performSave = async () => {
+    setSaveStatus('saving');
+    try {
+      const isFormationSave = isFormationUnlocked || !activePlayId;
+      if (isFormationSave) {
+        const formationData = {
+          name: formationName, mode: mode, players: players, ball: ball, createdAt: serverTimestamp()
+        };
+        let fid = activeFormationId;
+        if (fid) await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'formations', fid), formationData);
+        else {
+          const docRef = await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'formations'), formationData);
+          fid = docRef.id;
+          setActiveFormationId(fid);
+        }
+        setIsFormationUnlocked(false); 
+        showNotification("Formation Saved!");
+      } else {
+        const playData = {
+          name: playName || "Untitled Play", formationId: activeFormationId, routes: routes, routeTypes: routeTypes, createdAt: serverTimestamp()
+        };
+        if (activePlayId) await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'plays', activePlayId), playData);
+        else {
+          const docRef = await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'plays'), playData);
+          setActivePlayId(docRef.id);
+        }
+        showNotification("Play Saved!");
+      }
+      setSaveStatus('success');
+      setTimeout(() => setSaveStatus('idle'), 1500);
+    } catch (e) { 
+      console.error(e); 
+      setSaveStatus('idle');
+      showNotification("Save Failed", "error");
+    }
+  };
+
+  const deleteItem = async (type, id) => {
+    if (!confirm("Are you sure?")) return;
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, type, id));
+      if (type === 'formations' && id === activeFormationId) setView('dashboard');
+      if (type === 'plays' && id === activePlayId) {
+        const base = savedFormations.find(f => f.id === activeFormationId);
+        if (base) { setRoutes({}); setRouteTypes({}); setActivePlayId(null); }
+      }
+      showNotification("Deleted successfully");
+    } catch (e) { console.error(e); }
+  };
+
+  // --- Custom Routes Logic ---
+  
+  const saveCustomRoute = async () => {
+    if (!selectedId) return showNotification("Select a player first", "error");
+    const currentRoute = routes[selectedId];
+    const p = players.find(pl => pl.id === selectedId);
+    
+    if (!p || !currentRoute || currentRoute.length === 0) return showNotification("No route to save", "error");
+
+    const routeName = prompt("Name this route:");
+    if (!routeName) return;
+
+    const relativePoints = currentRoute.map(pt => ({ dx: pt.x - p.x, dy: pt.y - p.y }));
+    const originSide = p.x < 26.65 ? 'left' : 'right';
+
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'custom_routes'), {
+        name: routeName, points: relativePoints, originSide, createdAt: serverTimestamp()
+      });
+      showNotification("Route Saved to Library");
+    } catch (e) {
+      console.error(e);
+      showNotification("Failed to save route", "error");
+    }
+  };
+
+  const applyCustomRoute = (savedRoute) => {
+    if (!selectedId) return;
+    const p = players.find(pl => pl.id === selectedId);
+    if (!p) return;
+
+    const currentSide = p.x < 26.65 ? 'left' : 'right';
+    const shouldMirror = savedRoute.originSide && savedRoute.originSide !== currentSide;
+    const newRoute = savedRoute.points.map(vec => ({ x: p.x + (shouldMirror ? -vec.dx : vec.dx), y: p.y + vec.dy }));
+
+    const newRoutes = { ...routes, [selectedId]: newRoute };
+    const newTypes = { ...routeTypes, [selectedId]: 'arrow' };
+    setRoutes(newRoutes);
+    setRouteTypes(newTypes);
+    commitToHistory(players, newRoutes, newTypes, ball);
+    setIsRightOpen(false);
+  };
+
+  // --- Handlers ---
+  const handleRouteCommit = (playerId, newRoute) => {
+     let typeObj = { ...routeTypes };
+     if (!routes[playerId] || routes[playerId].length === 0) {
+        const p = players.find(pl => pl.id === playerId);
+        const isLineman = p?.role === 'lineman';
+        typeObj[playerId] = isLineman ? 'block' : 'arrow';
+     } else if (!typeObj[playerId]) {
+        const p = players.find(pl => pl.id === playerId);
+        typeObj[playerId] = p?.role === 'lineman' ? 'block' : 'arrow';
+     }
+
+     const newRoutes = { ...routes, [playerId]: newRoute };
+     setRoutes(newRoutes);
+     setRouteTypes(typeObj);
+     commitToHistory(players, newRoutes, typeObj, ball);
+  };
+
+  const handleRouteUpdatePreview = (playerId, newRoute) => {
+      // Just for preview rendering during drag, no history commit
+      setRoutes(prev => ({ ...prev, [playerId]: newRoute }));
+  }
+
+  const handleRouteTypeToggle = (playerId) => {
+    const newTypes = { ...routeTypes, [playerId]: routeTypes[playerId] === 'block' ? 'arrow' : 'block' };
+    setRouteTypes(newTypes);
+    commitToHistory(players, routes, newTypes, ball);
+  };
+
+  const handleSetLOS = (newY) => {
+    if (!isFormationUnlocked) return; 
+    const delta = newY - ball.y;
+    const newBall = { ...ball, y: newY };
+    setBall(newBall);
+    const newPlayers = players.map(p => ({ ...p, y: Math.max(0, Math.min(LOGICAL_FIELD_HEIGHT, p.y + delta)) }));
+    setPlayers(newPlayers);
+    commitToHistory(newPlayers, routes, routeTypes, newBall);
+  };
+
+  const handleSetHash = (newX) => {
+    if (!isFormationUnlocked) return;
+    const delta = newX - ball.x;
+    const newBall = { ...ball, x: newX };
+    setBall(newBall);
+    const newPlayers = players.map(p => ({ ...p, x: p.x + delta, route: p.route ? p.route.map(pt => ({ ...pt, x: pt.x + delta })) : [] }));
+    setPlayers(newPlayers);
+    commitToHistory(newPlayers, routes, routeTypes, newBall);
+  }
+
+  const handlePlayerDragCommit = (id, newX, newY) => {
+    if (!isFormationUnlocked) return;
+    if (id === 'c' || id === 'c7') return;
+    const newPlayers = players.map(p => (p.id === id ? { ...p, x: newX, y: newY } : p));
+    setPlayers(newPlayers);
+    commitToHistory(newPlayers, routes, routeTypes, ball);
+  };
+
+  const handlePlayerDragPreview = (id, newX, newY) => {
+    if (!isFormationUnlocked) return;
+    if (id === 'c' || id === 'c7') return;
+    setPlayers(prev => prev.map(p => (p.id === id ? { ...p, x: newX, y: newY } : p)));
+  }
+
+  const handleFieldClick = (e) => {
+    if (e.target.tagName === 'svg' || e.target.id === 'field-bg') setSelectedId(null);
+  };
+
+  const applyPresetRoute = (type) => {
+    if (!selectedId) return;
+    const p = players.find(pl => pl.id === selectedId);
+    if (!p) return;
+    let pts = [];
+    const isLeft = p.x < 26.65;
+    const yDir = -1; 
+    switch (type) {
+      case 'fly': pts = [{ x: p.x, y: p.y + (20 * yDir) }]; break;
+      case 'slant': pts = [{ x: p.x + (5 * (isLeft ? 1 : -1)), y: p.y + (5 * yDir) }]; break;
+      case 'out': pts = [{ x: p.x, y: p.y + (10 * yDir) }, { x: p.x + (10 * (isLeft ? -1 : 1)), y: p.y + (10 * yDir) }]; break;
+      case 'in': pts = [{ x: p.x, y: p.y + (10 * yDir) }, { x: p.x + (10 * (isLeft ? 1 : -1)), y: p.y + (10 * yDir) }]; break;
+      case 'curl': pts = [{ x: p.x, y: p.y + (12 * yDir) }, { x: p.x + (2 * (isLeft ? 1 : -1)), y: p.y + (10 * yDir) }]; break;
+      case 'clear': pts = []; break;
+      default: break;
+    }
+    const newRoutes = { ...routes, [selectedId]: pts };
+    const newTypes = { ...routeTypes, [selectedId]: 'arrow' };
+    setRoutes(newRoutes);
+    setRouteTypes(newTypes);
+    commitToHistory(players, newRoutes, newTypes, ball);
+    setIsRightOpen(false);
+  };
+
+  useEffect(() => {
+    if (mode === '7v7') {
+      setLegalityStatus({ valid: true, status: 'success', message: "7v7 Mode" });
+      return;
+    }
+    const LOS = ball.y;
+    const offense = players.filter(p => p.type === 'O');
+    const playersOnLine = offense.filter(p => Math.abs(p.y - LOS) < 1.5);
+    const totalOffense = offense.length;
+    if (totalOffense > 11) setLegalityStatus({ valid: false, status: 'error', message: `Too many players: ${totalOffense}` });
+    else if (playersOnLine.length < 7) setLegalityStatus({ valid: false, status: 'error', message: `Illegal: Only ${playersOnLine.length} on line` });
+    else if (playersOnLine.length > 7) setLegalityStatus({ valid: true, status: 'warning', message: `Warning: ${playersOnLine.length} on line` });
+    else setLegalityStatus({ valid: true, status: 'success', message: "Legal Formation" });
+  }, [players, ball, mode]);
+
+  const renderPlayers = useMemo(() => {
+    const baseList = showDefense ? players : players.filter(p => p.type === 'O');
+    return baseList.map(p => ({
+      ...p,
+      route: routes[p.id] || [],
+      routeType: routeTypes[p.id] || 'arrow'
+    }));
+  }, [players, routes, routeTypes, showDefense]);
+
+
+  if (view === 'dashboard') {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-200 p-6 font-sans">
+        <header className="flex flex-col md:flex-row md:justify-between items-start md:items-center mb-8 border-b border-slate-800 pb-4 gap-4">
+           <div className="flex items-center gap-3">
+             <div className="bg-blue-700 p-2 rounded-md shadow-lg"><Shield size={28} className="text-white"/></div>
+             <h1 className="text-2xl font-bold tracking-tight uppercase text-slate-100">Playbook Pro</h1>
+           </div>
+           <div className="flex flex-wrap gap-2">
+             <button onClick={handleExportPlaybook} className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded border border-slate-700 uppercase text-xs font-bold tracking-wider transition-colors mr-auto md:mr-0">
+               <Download size={14}/> Backup
+             </button>
+             <button onClick={() => createNewFormation('7v7')} className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded border border-slate-700 uppercase text-xs font-bold tracking-wider transition-colors">
+               <Plus size={14}/> 7v7
+             </button>
+             <button onClick={() => createNewFormation('11v11')} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded text-white font-bold shadow-lg uppercase text-xs tracking-wider transition-colors">
+               <Plus size={14}/> 11v11
+             </button>
+           </div>
+        </header>
+
+        <h2 className="text-lg font-semibold text-slate-400 mb-4 flex items-center gap-2 uppercase tracking-wider"><Layout size={18}/> Playbooks (Formations)</h2>
+        
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+           {savedFormations.map(formation => (
+             <div key={formation.id} onClick={() => openFormation(formation)} className="bg-slate-900 rounded-lg border border-slate-800 border-t-4 border-t-blue-600 hover:border-slate-600 cursor-pointer transition-all hover:shadow-2xl hover:-translate-y-1 group relative overflow-hidden">
+               <div className="h-36 bg-slate-950 relative border-b border-slate-800">
+                 <div className="absolute inset-0 opacity-30 bg-[radial-gradient(#3b82f6_1px,transparent_1px)] [background-size:16px_16px]"></div>
+                 <div className="absolute inset-0 flex items-center justify-center opacity-20">
+                    <Shield className="text-blue-500" size={64} />
+                 </div>
+                 {formation.players.filter(p=>p.type==='O').slice(0,5).map((p,i) => (
+                    <div key={i} className="absolute w-1.5 h-1.5 bg-slate-400 rounded-full" style={{ left: `${(p.x/FIELD_WIDTH)*100}%`, top: '50%' }}></div>
+                 ))}
+               </div>
+               <div className="p-4">
+                 <h3 className="font-bold text-lg text-white mb-1 group-hover:text-blue-400 truncate">{formation.name}</h3>
+                 <div className="flex justify-between items-center text-xs text-slate-500 font-mono">
+                   <span className="bg-slate-800 px-2 py-1 rounded uppercase tracking-wider">{formation.mode}</span>
+                   <span>{formation.createdAt?.seconds ? new Date(formation.createdAt.seconds * 1000).toLocaleDateString() : 'Just now'}</span>
+                 </div>
+               </div>
+               <button 
+                  onClick={(e) => { e.stopPropagation(); deleteItem('formations', formation.id); }}
+                  className="absolute top-2 right-2 p-2 bg-slate-900/80 text-slate-500 hover:text-red-400 rounded hover:bg-slate-800 transition-colors"
+               >
+                 <Trash2 size={14}/>
+               </button>
+             </div>
+           ))}
+           {savedFormations.length === 0 && (
+             <div className="col-span-full py-12 text-center text-slate-600 border-2 border-dashed border-slate-800 rounded-xl">
+               No playbooks yet. Create a formation to get started.
+             </div>
+           )}
+        </div>
+      </div>
+    );
+  }
+
+  // EDITOR VIEW
+  return (
+    <div className="flex flex-col h-screen bg-slate-950 text-slate-200 overflow-hidden font-sans relative">
+      {notification && (
+        <div className={`absolute bottom-8 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-4 border ${notification.type === 'error' ? 'bg-red-950/90 border-red-800 text-red-200' : 'bg-green-950/90 border-green-800 text-green-200'}`}>
+          {notification.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
+          <span className="font-bold text-sm">{notification.msg}</span>
+        </div>
+      )}
+
+      {/* New Play Modal */}
+      {isNewPlayModalOpen && (
+        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-800 bg-slate-950">
+              <h3 className="text-lg font-bold text-white">Name New Play</h3>
+            </div>
+            <div className="p-6 flex flex-col gap-4">
+              <input 
+                autoFocus
+                value={newPlayName}
+                onChange={(e) => setNewPlayName(e.target.value)}
+                placeholder="e.g., 'Spider 2 Y Banana'"
+                className="bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-blue-500 font-bold"
+                onKeyDown={(e) => e.key === 'Enter' && confirmCreatePlay()}
+              />
+              <div className="flex gap-3 mt-2">
+                <button 
+                  onClick={() => setIsNewPlayModalOpen(false)}
+                  className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded font-bold text-sm transition-colors"
+                >
+                  Cancel
+                </button>
+                <button 
+                  onClick={confirmCreatePlay}
+                  className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded font-bold text-sm transition-colors"
+                >
+                  Create
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <header className="h-14 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-4 z-20 shadow-md">
+        <div className="flex items-center gap-2 md:gap-4">
+          {/* Mobile Menu Toggles */}
+          <button onClick={() => setIsLeftOpen(!isLeftOpen)} className="md:hidden p-2 text-slate-400 hover:text-white">
+            <Menu size={20} />
+          </button>
+          
+          <button onClick={() => setView('dashboard')} className="hidden md:flex text-slate-400 hover:text-white items-center gap-1 text-xs font-bold uppercase tracking-wider transition-colors">
+            <ArrowLeft size={14}/> Dashboard
+          </button>
+          <div className="hidden md:block h-6 w-px bg-slate-800"></div>
+          
+          <div className="flex flex-col">
+             <div className="text-[9px] text-slate-500 uppercase tracking-widest font-bold hidden md:block">Formation</div>
+             <input 
+               value={formationName}
+               onChange={(e) => setFormationName(e.target.value)}
+               disabled={!isFormationUnlocked}
+               className={`bg-transparent text-sm font-bold focus:outline-none text-white w-24 md:w-48 truncate ${isFormationUnlocked ? 'border-b border-blue-500' : ''}`}
+             />
+          </div>
+          {activePlayId && (
+            <>
+              <ChevronRight size={16} className="text-slate-700 hidden md:block"/>
+              <div className="flex flex-col">
+                <div className="text-[9px] text-green-500 uppercase tracking-widest font-bold hidden md:block">Play</div>
+                <input 
+                  value={playName}
+                  onChange={(e) => setPlayName(e.target.value)}
+                  className="bg-transparent text-sm font-bold focus:outline-none text-green-400 w-24 md:w-48 border-b border-transparent focus:border-green-500 transition-colors truncate"
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 md:gap-3">
+          {/* Undo/Redo */}
+          <div className="hidden sm:flex items-center bg-slate-800 rounded border border-slate-700">
+            <button onClick={undo} disabled={historyIndex <= 0} className="p-1.5 text-slate-400 hover:text-white disabled:opacity-30 transition-opacity border-r border-slate-700" title="Undo"><Undo2 size={14}/></button>
+            <button onClick={redo} disabled={historyIndex >= history.length - 1} className="p-1.5 text-slate-400 hover:text-white disabled:opacity-30 transition-opacity" title="Redo"><Redo2 size={14}/></button>
+          </div>
+
+          <div className={`hidden md:flex items-center gap-2 px-3 py-1 rounded text-[10px] font-black uppercase tracking-wider border ${isFormationUnlocked ? 'bg-red-900/20 border-red-800 text-red-400' : 'bg-slate-800 border-slate-700 text-slate-500'}`}>
+            {isFormationUnlocked ? <Unlock size={12}/> : <Lock size={12}/>}
+            {isFormationUnlocked ? 'UNLOCKED' : 'LOCKED'}
+          </div>
+
+          <button 
+            onClick={initiateSave} 
+            disabled={saveStatus === 'saving' || saveStatus === 'success'}
+            className={`flex items-center gap-1 md:gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wide shadow-md transition-all
+              ${saveStatus === 'idle' ? 'bg-blue-700 hover:bg-blue-600 text-white' : ''}
+              ${saveStatus === 'confirm' ? 'bg-yellow-600 hover:bg-yellow-500 text-white' : ''}
+              ${saveStatus === 'saving' ? 'bg-slate-700 text-slate-400 cursor-wait' : ''}
+              ${saveStatus === 'success' ? 'bg-green-600 text-white' : ''}
+            `}
+          >
+            {saveStatus === 'idle' && <><Save size={14}/> <span className="hidden md:inline">Save {isFormationUnlocked || !activePlayId ? 'Formation' : 'Play'}</span></>}
+            {saveStatus === 'confirm' && <><Check size={14}/> <span className="hidden md:inline">Confirm?</span></>}
+            {saveStatus === 'saving' && <><Loader2 size={14} className="animate-spin"/></>}
+            {saveStatus === 'success' && <><CheckCircle size={14}/></>}
+          </button>
+          
+          <button onClick={() => setIsRightOpen(!isRightOpen)} className="md:hidden p-2 text-slate-400 hover:text-white bg-slate-800 rounded">
+            <MoreVertical size={16} />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden relative">
+        
+        {/* Left Sidebar - COMMAND CENTER */}
+        <aside className={`absolute md:relative z-40 w-72 h-full bg-slate-900 border-r border-slate-800 flex flex-col shadow-2xl transform transition-transform duration-300 ease-in-out ${isLeftOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
+           <div className="md:hidden p-4 border-b border-slate-800 flex justify-between items-center bg-slate-950">
+             <span className="font-bold text-slate-300">Playbook Menu</span>
+             <button onClick={() => setIsLeftOpen(false)} className="text-slate-400 hover:text-white"><X size={20}/></button>
+           </div>
+           
+           {/* Section 1: Active Context Editor */}
+           <div className="p-4 border-b border-slate-800 bg-slate-950/50">
+              <div className="flex items-center justify-between mb-2">
+                 <span className={`text-[10px] font-black uppercase tracking-widest ${isFormationUnlocked || !activePlayId ? 'text-blue-500' : 'text-green-500'}`}>
+                    Editing: {isFormationUnlocked || !activePlayId ? 'Formation' : 'Play'}
+                 </span>
+                 {isFormationUnlocked || !activePlayId ? <Layout size={14} className="text-blue-500"/> : <FileText size={14} className="text-green-500"/>}
+              </div>
+              <input 
+                value={isFormationUnlocked || !activePlayId ? formationName : playName}
+                onChange={(e) => {
+                   if (isFormationUnlocked || !activePlayId) setFormationName(e.target.value);
+                   else setPlayName(e.target.value);
+                }}
+                placeholder={isFormationUnlocked || !activePlayId ? "Formation Name" : "Play Name"}
+                className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm font-bold text-white focus:border-blue-500 focus:outline-none mb-3"
+              />
+              <button 
+                onClick={initiateSave} 
+                disabled={saveStatus === 'saving' || saveStatus === 'success'}
+                className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded text-xs font-bold uppercase tracking-wide shadow-md transition-all
+                  ${saveStatus === 'idle' ? 'bg-blue-600 hover:bg-blue-500 text-white' : ''}
+                  ${saveStatus === 'confirm' ? 'bg-yellow-600 hover:bg-yellow-500 text-white' : ''}
+                  ${saveStatus === 'saving' ? 'bg-slate-700 text-slate-400 cursor-wait' : ''}
+                  ${saveStatus === 'success' ? 'bg-green-600 text-white' : ''}
+                `}
+              >
+                {saveStatus === 'idle' && <><Save size={14}/> Save {isFormationUnlocked || !activePlayId ? 'Formation' : 'Play'}</>}
+                {saveStatus === 'confirm' && <><Check size={14}/> Click to Confirm</>}
+                {saveStatus === 'saving' && <><Loader2 size={14} className="animate-spin"/> Saving...</>}
+                {saveStatus === 'success' && <><CheckCircle size={14}/> Saved</>}
+              </button>
+           </div>
+           
+           {/* Section 2: Browser */}
+           <div className="flex-1 overflow-y-auto p-2 space-y-1 pb-20">
+             <div className="px-2 py-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest flex justify-between items-center">
+                <span>Playbook Index</span>
+                <span className="bg-slate-800 text-slate-400 px-1.5 rounded">{formationPlays.length}</span>
+             </div>
+
+             <div 
+                onClick={switchToBaseFormation}
+                className={`p-3 rounded mb-1 cursor-pointer flex items-center gap-3 transition-all border ${!activePlayId ? 'bg-blue-900/20 border-blue-500/50 text-blue-200' : 'bg-slate-900 border-transparent hover:bg-slate-800 text-slate-400'}`}
+             >
+                <Layout size={16} className={!activePlayId ? "text-blue-400" : "text-slate-600"}/>
+                <div className="text-xs font-bold uppercase tracking-wide">Base Formation</div>
+             </div>
+
+             {formationPlays.map(play => (
+               <div 
+                 key={play.id}
+                 onClick={() => selectPlay(play)}
+                 className={`group p-3 rounded cursor-pointer flex items-center justify-between transition-all border ${activePlayId === play.id ? 'bg-green-900/40 border-green-500 text-white shadow-md ring-1 ring-green-400/30' : 'bg-slate-900 border-transparent hover:bg-slate-800 text-slate-300'}`}
+               >
+                 <div className="flex items-center gap-3 overflow-hidden">
+                    <FileText size={16} className={activePlayId === play.id ? 'text-green-400' : 'text-slate-600'} />
+                    <span className="text-xs font-semibold truncate">{play.name}</span>
+                    {play.routes && Object.keys(play.routes).length > 0 && (
+                      <span className="w-1.5 h-1.5 bg-green-500 rounded-full ml-1 shrink-0" title="Has routes"></span>
+                    )}
+                 </div>
+                 <button 
+                   onClick={(e) => { e.stopPropagation(); deleteItem('plays', play.id); }}
+                   className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-red-400 transition-opacity p-1"
+                 >
+                   <Trash2 size={14} />
+                 </button>
+               </div>
+             ))}
+             
+             <button 
+                onClick={initiateNewPlay} 
+                className="w-full mt-4 flex items-center justify-center gap-2 bg-slate-800/50 hover:bg-slate-800 text-slate-400 hover:text-white py-3 rounded text-xs font-bold uppercase tracking-wide transition-colors border border-dashed border-slate-700 hover:border-slate-500"
+              >
+                <Plus size={14}/> New Play
+              </button>
+           </div>
+
+           {/* Footer: Structure Lock */}
+           <div className="absolute bottom-0 w-full p-4 border-t border-slate-800 bg-slate-950">
+             <div className="flex items-center justify-between mb-2">
+               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Formation Lock</span>
+               <button 
+                  onClick={() => {
+                    if(!isFormationUnlocked && !confirm("Unlocking allows you to move players. Changes will affect ALL plays in this formation. Continue?")) return;
+                    setIsFormationUnlocked(!isFormationUnlocked);
+                    if(!isFormationUnlocked) setActivePlayId(null);
+                  }}
+                  className={`p-1.5 rounded transition-colors ${isFormationUnlocked ? 'bg-red-900/20 text-red-400 border border-red-900' : 'bg-slate-800 text-slate-500 hover:text-slate-300 border border-slate-700'}`}
+                  title={isFormationUnlocked ? "Lock Formation" : "Unlock to Move Players"}
+               >
+                 {isFormationUnlocked ? <Unlock size={14}/> : <Lock size={14}/>}
+               </button>
+             </div>
+             <p className="text-[9px] text-slate-600 leading-tight font-mono">
+               {isFormationUnlocked ? "⚠ EDITING BASE: MOVES AFFECT ALL PLAYS" : "LOCKED: DRAWING MODE ACTIVE"}
+             </p>
+           </div>
+        </aside>
+
+        {/* Middle - Canvas */}
+        <main className="flex-1 bg-slate-950 relative overflow-hidden flex items-center justify-center cursor-crosshair sm:p-4">
+            <div className="relative shadow-2xl sm:border border-slate-800 bg-green-900/20 w-full h-full max-w-5xl sm:rounded-lg overflow-hidden">
+                <PlayField 
+                    players={renderPlayers} 
+                    ball={ball}
+                    zoom={zoom}
+                    cameraY={cameraY}
+                    setCameraY={setCameraY}
+                    onZoomChange={handleZoomChange}
+                    isLocked={!isFormationUnlocked}
+                    routeMode={routeMode}
+                    onRouteUpdatePreview={handleRouteUpdatePreview}
+                    onRouteCommit={handleRouteCommit}
+                    onRouteTypeToggle={handleRouteTypeToggle}
+                    onPlayerDragPreview={handlePlayerDragPreview}
+                    onPlayerDragCommit={handlePlayerDragCommit}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    onClick={handleFieldClick}
+                    svgRef={svgRef}
+                />
+                
+                {/* Floating Toolbar - Compact */}
+                <div className="absolute bottom-4 right-4 flex flex-col gap-2">
+                   <div className="flex flex-col bg-slate-900/90 backdrop-blur-sm border border-slate-700 rounded-lg overflow-hidden shadow-xl">
+                     <button onClick={(e) => { e.stopPropagation(); handleZoomChange(zoom - 10); }} className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors active:bg-slate-600 border-b border-slate-800" title="Zoom In"><ZoomIn size={18}/></button>
+                     <button onClick={(e) => { e.stopPropagation(); handleZoomChange(zoom + 10); }} className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors active:bg-slate-600" title="Zoom Out"><ZoomOut size={18}/></button>
+                   </div>
+                   <div className="flex flex-col bg-slate-900/90 backdrop-blur-sm border border-slate-700 rounded-lg overflow-hidden shadow-xl mt-2">
+                     <button onClick={(e) => { e.stopPropagation(); setRouteMode(prev => prev === 'cuts' ? 'free' : 'cuts'); }} className={`p-2 transition-colors border-b border-slate-800 ${routeMode === 'cuts' ? 'text-blue-400 bg-blue-900/20' : 'text-slate-400 hover:text-white hover:bg-slate-700'}`} title={routeMode === 'cuts' ? "Switch to Free Draw" : "Switch to Straight Line"}>
+                        {routeMode === 'cuts' ? <Zap size={18} /> : <PenTool size={18} />}
+                     </button>
+                     <button onClick={(e) => { e.stopPropagation(); setShowDefense(!showDefense); }} className={`p-2 transition-colors ${!showDefense ? 'text-slate-500' : 'text-blue-400 hover:text-blue-300'}`} title="Toggle Defense">
+                       {showDefense ? <Eye size={18}/> : <EyeOff size={18}/>}
+                     </button>
+                   </div>
+                   {/* Mobile Undo/Redo overlay */}
+                   <div className="sm:hidden flex flex-col bg-slate-900/90 backdrop-blur-sm border border-slate-700 rounded-lg overflow-hidden shadow-xl mt-2">
+                     <button onClick={(e) => { e.stopPropagation(); undo(); }} disabled={historyIndex <= 0} className="p-2 text-slate-400 hover:text-white disabled:opacity-30 border-b border-slate-800"><Undo2 size={18}/></button>
+                     <button onClick={(e) => { e.stopPropagation(); redo(); }} disabled={historyIndex >= history.length - 1} className="p-2 text-slate-400 hover:text-white disabled:opacity-30"><Redo2 size={18}/></button>
+                   </div>
+                </div>
+            </div>
+        </main>
+
+        {/* Right Sidebar Tools Overlay */}
+        {isRightOpen && <div className="fixed inset-0 bg-black/50 z-30 md:hidden" onClick={() => setIsRightOpen(false)}></div>}
+        <aside className={`absolute right-0 md:relative z-40 w-64 h-full bg-slate-900 border-l border-slate-800 flex flex-col shadow-2xl transform transition-transform duration-300 ease-in-out ${isRightOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0'}`}>
+            <div className="md:hidden p-4 border-b border-slate-800 flex justify-between items-center bg-slate-950">
+             <span className="font-bold text-slate-300">Tools</span>
+             <button onClick={() => setIsRightOpen(false)} className="text-slate-400 hover:text-white"><X size={20}/></button>
+           </div>
+            <div className="p-4 border-b border-slate-800">
+               <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3">Field Position</h3>
+               <div className="bg-slate-950 p-3 rounded border border-slate-800 mb-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] text-slate-400 font-bold uppercase"><MapPin size={10} className="inline mr-1"/> LOS</span>
+                    <span className="text-xs font-mono bg-slate-900 border border-slate-800 px-2 py-0.5 rounded text-green-500">
+                      {Math.round(ball.y <= 60 ? ball.y : 120 - ball.y)}
+                    </span>
+                  </div>
+                  <input type="range" min="15" max="105" value={ball.y} disabled={!isFormationUnlocked} onChange={(e) => handleSetLOS(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer ${isFormationUnlocked ? 'bg-slate-700 accent-green-600' : 'bg-slate-800 accent-slate-600 cursor-not-allowed'}`} />
+               </div>
+               <div className="bg-slate-950 p-3 rounded border border-slate-800">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] text-slate-400 font-bold uppercase"><AlignCenter size={10} className="inline mr-1"/> Hash</span>
+                  </div>
+                  <input type="range" min={HASH_LEFT} max={HASH_RIGHT} step="0.1" value={ball.x} disabled={!isFormationUnlocked} onChange={(e) => handleSetHash(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer ${isFormationUnlocked ? 'bg-slate-700 accent-blue-600' : 'bg-slate-800 accent-slate-600 cursor-not-allowed'}`} />
+                  <div className="flex justify-between text-[9px] text-slate-600 mt-2 font-mono"><span>L</span><span>MID</span><span>R</span></div>
+               </div>
+            </div>
+
+            <div className="p-4 flex-1 overflow-y-auto">
+              <div className={`transition-opacity ${selectedId ? 'opacity-100' : 'opacity-50 pointer-events-none'}`}>
+                <div className="flex items-center justify-between mb-3">
+                   <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Standard Routes</h3>
+                   {routes[selectedId] && routes[selectedId].length > 0 && (
+                     <button onClick={saveCustomRoute} className="text-[9px] font-bold uppercase text-blue-500 hover:text-blue-400 flex items-center gap-1 transition-colors bg-blue-900/20 px-2 py-1 rounded">
+                       <Bookmark size={10}/> Save
+                     </button>
+                   )}
+                </div>
+                
+                <div className="grid grid-cols-2 gap-2 mb-6">
+                  <button onClick={() => applyPresetRoute('fly')} className="bg-slate-800 hover:bg-slate-700 py-2 rounded text-[10px] font-bold uppercase border border-slate-700 hover:border-slate-600 transition-colors">Fly</button>
+                  <button onClick={() => applyPresetRoute('slant')} className="bg-slate-800 hover:bg-slate-700 py-2 rounded text-[10px] font-bold uppercase border border-slate-700 hover:border-slate-600 transition-colors">Slant</button>
+                  <button onClick={() => applyPresetRoute('out')} className="bg-slate-800 hover:bg-slate-700 py-2 rounded text-[10px] font-bold uppercase border border-slate-700 hover:border-slate-600 transition-colors">Out</button>
+                  <button onClick={() => applyPresetRoute('in')} className="bg-slate-800 hover:bg-slate-700 py-2 rounded text-[10px] font-bold uppercase border border-slate-700 hover:border-slate-600 transition-colors">Dig</button>
+                  <button onClick={() => applyPresetRoute('curl')} className="bg-slate-800 hover:bg-slate-700 py-2 rounded text-[10px] font-bold uppercase border border-slate-700 hover:border-slate-600 transition-colors">Curl</button>
+                  <button onClick={() => applyPresetRoute('clear')} className="bg-red-950/30 hover:bg-red-900/50 text-red-400 py-2 rounded text-[10px] font-bold uppercase border border-red-900/50 hover:border-red-800 transition-colors">Clear</button>
+                </div>
+
+                {customRoutes.length > 0 && (
+                  <>
+                    <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3">Custom Library</h3>
+                    <div className="space-y-1">
+                      {customRoutes.map(cr => (
+                        <div key={cr.id} className="flex items-center group">
+                          <button onClick={() => applyCustomRoute(cr)} className="flex-1 text-left bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-l text-[10px] font-bold uppercase border border-slate-700 border-r-0 truncate transition-colors">
+                            {cr.name}
+                          </button>
+                          <button onClick={() => deleteItem('custom_routes', cr.id)} className="bg-slate-800 hover:bg-red-900/50 text-slate-600 hover:text-red-400 px-2 py-2 rounded-r border border-slate-700 border-l-0 transition-colors">
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-slate-800 mt-auto">
+               <div className={`p-3 rounded border flex items-start gap-3 ${
+                legalityStatus.status === 'success' ? 'bg-green-900/10 border-green-900 text-green-400' :
+                legalityStatus.status === 'warning' ? 'bg-amber-900/10 border-amber-900 text-amber-400' :
+                'bg-red-900/10 border-red-900 text-red-400'
+              }`}>
+                 {legalityStatus.status === 'success' ? <CheckCircle size={16} className="mt-0.5 shrink-0" /> : <AlertCircle size={16} className="mt-0.5 shrink-0" />}
+                 <span className="text-[10px] font-bold leading-snug">{legalityStatus.message}</span>
+              </div>
+            </div>
+        </aside>
+
+      </div>
+    </div>
+  );
+}
+
+const PlayField = ({ players, ball, onPlayerDragPreview, onPlayerDragCommit, selectedId, onSelect, onClick, svgRef, isLocked, routeMode, onRouteUpdatePreview, onRouteCommit, onRouteTypeToggle, zoom, onZoomChange, cameraY, setCameraY }) => {
+  const [drawingState, setDrawingState] = useState(null); 
+  const [dragState, setDragState] = useState(null); 
+  const [panState, setPanState] = useState(null);
+
+  const toPx = (val) => val * YARD_TO_PX;
+  const yardLines = [];
+  for (let i = 0; i <= LOGICAL_FIELD_HEIGHT; i += 5) yardLines.push(i);
+
+  const getSVGCoords = (e) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const pt = svg.createSVGPoint();
+    // For touch support
+    if (e.touches && e.touches.length > 0) {
+      pt.x = e.touches[0].clientX; pt.y = e.touches[0].clientY;
+    } else {
+      pt.x = e.clientX; pt.y = e.clientY;
+    }
+    const svgP = pt.matrixTransform(svg.getScreenCTM().inverse());
+    return { x: svgP.x / YARD_TO_PX, y: svgP.y / YARD_TO_PX };
+  };
+
+  const handlePointerDown = (e, id, type, initialX, initialY) => {
+    e.stopPropagation(); 
+    const mousePos = getSVGCoords(e);
+    
+    if (type === 'bg') {
+       if(!isLocked) return; // Only allow panning when locked to avoid conflict with dragging players
+       setPanState({ startY: e.clientY || e.touches[0].clientY, initialCameraY: cameraY });
+       setSelectedId(null);
+       return;
+    }
+    
+    if (isLocked) {
+      if (type === 'ball') return;
+      onSelect(type === 'player' ? id : null);
+
+      if (type === 'player') {
+         const p = players.find(p => p.id === id);
+         onRouteUpdatePreview(id, []); 
+         setDrawingState({
+           activeId: id, mode: routeMode, startPoint: { x: p.x, y: p.y }, currentPoint: mousePos, points: [], origin: mousePos, isEndpoint: false
+         });
+      } else if (type === 'route-node') {
+         const p = players.find(p => p.id === id);
+         const currentRoute = p.route || [];
+         const clickedIndex = currentRoute.findIndex(pt => Math.abs(pt.x - initialX) < 0.01 && Math.abs(pt.y - initialY) < 0.01);
+         const newRoute = clickedIndex !== -1 ? currentRoute.slice(0, clickedIndex + 1) : currentRoute;
+         onRouteUpdatePreview(id, newRoute);
+         setDrawingState({
+           activeId: id, mode: routeMode, startPoint: { x: initialX, y: initialY }, currentPoint: mousePos, points: newRoute, origin: mousePos, isEndpoint: false
+         });
+      } else if (type === 'route-endpoint') {
+         const p = players.find(p => p.id === id);
+         const currentRoute = p.route || [];
+         const lastPoint = currentRoute[currentRoute.length - 1];
+         setDrawingState({
+           activeId: id, mode: routeMode, startPoint: lastPoint, currentPoint: mousePos, points: currentRoute, origin: mousePos, isEndpoint: true
+         });
+      }
+      return;
+    }
+
+    if (type === 'ball') return; 
+    onSelect(type === 'player' ? id : null);
+    setDragState({ id, type, offsetX: mousePos.x - initialX, offsetY: mousePos.y - initialY, initialX, initialY });
+  };
+
+  const handlePointerMove = (e) => {
+    if (panState) {
+       const currentClientY = e.clientY || (e.touches && e.touches[0].clientY);
+       const deltaY = currentClientY - panState.startY;
+       // Approximate pixels to yards based on zoom
+       const svgNode = svgRef.current;
+       const ratio = zoom / (svgNode.clientHeight || 1);
+       const newCamY = Math.max(0, Math.min(LOGICAL_FIELD_HEIGHT - zoom, panState.initialCameraY - (deltaY * ratio)));
+       setCameraY(newCamY);
+       return;
+    }
+
+    const mousePos = getSVGCoords(e);
+    if (drawingState) {
+       if (drawingState.isEndpoint) {
+          const dist = Math.hypot(mousePos.x - drawingState.origin.x, mousePos.y - drawingState.origin.y);
+          if (dist < 0.5) return; 
+       }
+       if (drawingState.mode === 'cuts') {
+          setDrawingState(prev => ({ ...prev, currentPoint: mousePos }));
+       } else if (drawingState.mode === 'free') {
+          const lastPt = drawingState.points[drawingState.points.length - 1] || drawingState.startPoint;
+          const dist = Math.hypot(mousePos.x - lastPt.x, mousePos.y - lastPt.y);
+          if (dist > 0.5) {
+             const newPoints = [...drawingState.points, mousePos];
+             setDrawingState(prev => ({ ...prev, points: newPoints }));
+             onRouteUpdatePreview(drawingState.activeId, newPoints);
+          }
+       }
+       return;
+    }
+    if (!dragState) return;
+    let newX = mousePos.x - dragState.offsetX;
+    let newY = mousePos.y - dragState.offsetY;
+    newX = Math.max(0, Math.min(FIELD_WIDTH, newX));
+    newY = Math.max(0, Math.min(LOGICAL_FIELD_HEIGHT, newY));
+    if (dragState.type === 'player') onPlayerDragPreview(dragState.id, newX, newY);
+  };
+
+  const handlePointerUp = (e) => {
+    if (panState) {
+      setPanState(null);
+      return;
+    }
+    if (drawingState) {
+       const dist = Math.hypot(drawingState.currentPoint.x - drawingState.origin.x, drawingState.currentPoint.y - drawingState.origin.y);
+       
+       if (drawingState.isEndpoint && dist < 0.5) {
+          onRouteTypeToggle(drawingState.activeId);
+       } 
+       else if (drawingState.mode === 'cuts') {
+          const segDist = Math.hypot(drawingState.currentPoint.x - drawingState.startPoint.x, drawingState.currentPoint.y - drawingState.startPoint.y);
+          if (segDist > 0.2) {
+            const newRoute = [...drawingState.points, drawingState.currentPoint];
+            onRouteCommit(drawingState.activeId, newRoute);
+          } else {
+             // Treat as simple tap, commit current points
+             onRouteCommit(drawingState.activeId, drawingState.points);
+          }
+       } else if (drawingState.mode === 'free') {
+           onRouteCommit(drawingState.activeId, drawingState.points);
+       }
+    }
+    if (dragState && dragState.type === 'player') {
+       const mousePos = getSVGCoords(e);
+       let finalX = mousePos.x - dragState.offsetX;
+       let finalY = mousePos.y - dragState.offsetY;
+       finalX = Math.max(0, Math.min(FIELD_WIDTH, finalX));
+       finalY = Math.max(0, Math.min(LOGICAL_FIELD_HEIGHT, finalY));
+       
+       const movedDist = Math.hypot(finalX - dragState.initialX, finalY - dragState.initialY);
+       if (movedDist > 0.1) {
+          onPlayerDragCommit(dragState.id, finalX, finalY);
+       }
+    }
+
+    setDragState(null);
+    setDrawingState(null);
+  };
+
+  const handleWheel = (e) => {
+    e.preventDefault();
+    const svgP = getSVGCoords(e);
+    const zoomDelta = e.deltaY * 0.05; 
+    const newZoom = Math.max(20, Math.min(100, zoom + zoomDelta));
+    
+    // Zoom centering math
+    const yFraction = (svgP.y - cameraY) / zoom;
+    let newCameraY = svgP.y - (newZoom * yFraction);
+    newCameraY = Math.max(0, Math.min(LOGICAL_FIELD_HEIGHT - newZoom, newCameraY));
+
+    onZoomChange(newZoom);
+    setCameraY(newCameraY);
+  }
+
+  // Prevent default scroll on touch moves inside canvas
+  useEffect(() => {
+    const el = svgRef.current;
+    if(el) {
+       const pd = (e) => e.preventDefault();
+       el.addEventListener('wheel', pd, {passive: false});
+       el.addEventListener('touchmove', pd, {passive: false});
+       return () => {
+         el.removeEventListener('wheel', pd);
+         el.removeEventListener('touchmove', pd);
+       }
+    }
+  }, [svgRef]);
+
+  return (
+    <svg 
+      ref={svgRef} width="100%" height="100%" 
+      viewBox={`0 ${toPx(cameraY)} ${toPx(FIELD_WIDTH)} ${toPx(zoom)}`} 
+      preserveAspectRatio="xMidYMid meet"
+      className="bg-[#103a1f] select-none block cursor-grab active:cursor-grabbing touch-none" 
+      onPointerDown={(e) => handlePointerDown(e, null, 'bg')} 
+      onPointerMove={handlePointerMove} 
+      onPointerUp={handlePointerUp} 
+      onPointerLeave={handlePointerUp} 
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <pattern id="grassPattern" x="0" y="0" width="4" height="4" patternUnits="userSpaceOnUse">
+            <rect width="2" height="2" fill="#15803d" fillOpacity="0.2"/><rect x="2" y="2" width="2" height="2" fill="#15803d" fillOpacity="0.2"/>
+        </pattern>
+        <filter id="routeShadow" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#000" floodOpacity="0.6"/>
+        </filter>
+        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="#fbbf24" />
+        </marker>
+        <marker id="blockhead" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+          <path d="M 8 0 L 8 10" stroke="#9ca3af" strokeWidth="2.5" />
+        </marker>
+      </defs>
+
+      <rect x="0" y="0" width="100%" height={toPx(LOGICAL_FIELD_HEIGHT)} fill="#166534" />
+      {Array.from({ length: LOGICAL_FIELD_HEIGHT / 5 + 1 }).map((_, i) => (i % 2 === 0 && <rect key={`stripe-${i}`} x="0" y={toPx(i * 5)} width="100%" height={toPx(5)} fill="black" fillOpacity="0.1" />))}
+      <rect x="0" y="0" width="100%" height={toPx(LOGICAL_FIELD_HEIGHT)} fill="url(#grassPattern)" opacity="0.5" style={{ mixBlendMode: 'overlay' }} />
+      
+      {/* Endzones */}
+      <rect x="0" y="0" width="100%" height={toPx(10)} fill="#991b1b" fillOpacity="0.4" />
+      <text x="50%" y={toPx(5)} textAnchor="middle" fill="white" fontSize="40" opacity="0.3" fontWeight="bold" dominantBaseline="middle" letterSpacing="8">END ZONE</text>
+      <rect x="0" y={toPx(LOGICAL_FIELD_HEIGHT - 10)} width="100%" height={toPx(10)} fill="#1e3a8a" fillOpacity="0.4" />
+      <text x="50%" y={toPx(LOGICAL_FIELD_HEIGHT - 5)} textAnchor="middle" fill="white" fontSize="40" opacity="0.3" fontWeight="bold" dominantBaseline="middle" letterSpacing="8">END ZONE</text>
+      
+      {/* Field Lines */}
+      {yardLines.map(y => {
+        if (y <= 0 || y >= LOGICAL_FIELD_HEIGHT) return null;
+        let displayNum = (y === 10 || y === 110) ? "G" : 50 - Math.abs(60 - y);
+        return (
+        <g key={y}>
+          <line x1={0} y1={toPx(y)} x2={toPx(FIELD_WIDTH)} y2={toPx(y)} stroke="white" strokeOpacity={y % 10 === 0 ? 0.7 : 0.3} strokeWidth={y % 10 === 0 ? 3 : 1.5} />
+          {y % 10 === 0 && (<><text x={20} y={toPx(y) + 20} fill="white" fillOpacity="0.7" fontSize="24" fontFamily="Impact" fontWeight="bold" textAnchor="middle" transform={`rotate(-90, 20, ${toPx(y)})`} className="pointer-events-none drop-shadow-md">{displayNum}</text><text x={toPx(FIELD_WIDTH) - 20} y={toPx(y) - 20} fill="white" fillOpacity="0.7" fontSize="24" fontFamily="Impact" fontWeight="bold" textAnchor="middle" transform={`rotate(90, ${toPx(FIELD_WIDTH) - 20}, ${toPx(y)})`} className="pointer-events-none drop-shadow-md">{displayNum}</text></>)}
+        </g>
+      )})}
+      
+      {/* Hash Marks */}
+      {yardLines.map(y => (y > 10 && y < 110) && (
+        <g key={`hash-${y}`}>
+            <line x1={toPx(HASH_LEFT)} y1={toPx(y + 1)} x2={toPx(HASH_LEFT)} y2={toPx(y + 4)} stroke="white" strokeOpacity="0.6" strokeWidth="2" />
+            <line x1={toPx(HASH_RIGHT)} y1={toPx(y + 1)} x2={toPx(HASH_RIGHT)} y2={toPx(y + 4)} stroke="white" strokeOpacity="0.6" strokeWidth="2" />
+        </g>
+      ))}
+      
+      {/* Routes */}
+      {players.map(p => {
+        if (!p.route || p.route.length === 0) return null;
+        const d = `M ${toPx(p.x)} ${toPx(p.y)} ` + p.route.map(pt => `L ${toPx(pt.x)} ${toPx(pt.y)}`).join(' ');
+        const isBlock = p.routeType === 'block';
+        const color = isBlock ? '#9ca3af' : '#fbbf24';
+        const marker = isBlock ? 'url(#blockhead)' : 'url(#arrowhead)';
+        const lastPt = p.route[p.route.length - 1];
+
+        return (
+          <g key={`route-group-${p.id}`} filter="url(#routeShadow)">
+             <path d={d} stroke={color} strokeWidth="3" fill="none" strokeDasharray={isBlock ? "0" : "6,4"} markerEnd={marker} opacity="0.9" />
+             {p.route.map((pt, idx) => (
+                <g key={`node-group-${idx}`}>
+                   {/* Invisible larger hit target */}
+                   <circle cx={toPx(pt.x)} cy={toPx(pt.y)} r={toPx(2.5)} fill="transparent" className="cursor-crosshair" onPointerDown={(e) => handlePointerDown(e, p.id, 'route-node', pt.x, pt.y)}/>
+                   {/* Visible node */}
+                   <circle cx={toPx(pt.x)} cy={toPx(pt.y)} r={toPx(0.6)} fill={color} stroke="black" strokeWidth="1" opacity="0" className="pointer-events-none transition-all group-hover:opacity-100" />
+                </g>
+             ))}
+             {/* Interactive Endpoint for Toggling Type */}
+             <circle cx={toPx(lastPt.x)} cy={toPx(lastPt.y)} r={toPx(2.5)} fill="transparent" className="cursor-pointer" onPointerDown={(e) => handlePointerDown(e, p.id, 'route-endpoint', lastPt.x, lastPt.y)} />
+          </g>
+        );
+      })}
+
+      {/* Drawing Line Preview */}
+      {drawingState && drawingState.mode === 'cuts' && (
+         <line x1={toPx(drawingState.startPoint.x)} y1={toPx(drawingState.startPoint.y)} x2={toPx(drawingState.currentPoint.x)} y2={toPx(drawingState.currentPoint.y)} stroke="#fbbf24" strokeWidth="2" strokeDasharray="4,2" opacity="0.6"/>
+      )}
+      
+      {/* Line of Scrimmage */}
+      <line x1={0} y1={toPx(ball.y)} x2={toPx(FIELD_WIDTH)} y2={toPx(ball.y)} stroke="#3b82f6" strokeWidth="4" strokeOpacity="0.6" filter="url(#routeShadow)" />
+      
+      {/* Players */}
+      {players.map(p => (
+        <g key={p.id} transform={`translate(${toPx(p.x)}, ${toPx(p.y)})`} onPointerDown={(e) => handlePointerDown(e, p.id, 'player', p.x, p.y)} className="cursor-move hover:opacity-90 transition-opacity">
+           {/* Invisible larger hit target */}
+           <circle r={toPx(3)} fill="transparent" />
+           
+           {selectedId === p.id && <circle r={toPx(1.8)} fill="none" stroke="#fbbf24" strokeWidth="2" opacity="0.9" strokeDasharray="2,2"/>}
+           {['c', 'c7'].includes(p.id) ? (
+             <rect x={-toPx(1.2)} y={-toPx(1.2)} width={toPx(2.4)} height={toPx(2.4)} fill={p.type === 'O' ? '#dc2626' : '#2563eb'} stroke="white" strokeWidth="2" className="shadow-lg" filter="url(#routeShadow)"/>
+           ) : (
+             <circle r={toPx(1.2)} fill={p.type === 'O' ? '#dc2626' : '#2563eb'} stroke="white" strokeWidth="2" className="shadow-lg" filter="url(#routeShadow)"/>
+           )}
+           <text y="4" textAnchor="middle" fontSize="10" fontWeight="800" fill="white" className="pointer-events-none select-none drop-shadow-md" style={{textShadow: '0px 1px 3px rgba(0,0,0,0.9)'}}>{p.label}</text>
+        </g>
+      ))}
+    </svg>
+  );
+};
